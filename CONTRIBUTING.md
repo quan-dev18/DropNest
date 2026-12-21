@@ -17,7 +17,7 @@ Thanks for your interest in contributing! / Cảm ơn bạn đã muốn đóng g
 - Python: pip install flask && python server.py
 
 ## Pull requests
-1. Fork the repo and create a branch: eat/your-feature or ix/your-fix.
+1. Fork the repo and create a branch: feat/your-feature or fix/your-fix.
 2. Keep changes focused and small.
 3. Make sure the app builds/runs locally.
 4. Open a PR with a clear description (what/why, screenshots for UI changes).
