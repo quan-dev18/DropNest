@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshot.png" alt="DropNest screenshot" width="900" />
+  <img width="1216" height="915" alt="image" src="https://github.com/user-attachments/assets/128f3804-5ab5-4c98-ac7b-d9bfe54ada42" />
 </p>
 
 DropNest is a lightweight local-network file-sharing application. Simply launch the app, scan the QR code with your phone or another device, and upload or download files through a clean, modern web interface — no additional app installation required on the receiving device.
