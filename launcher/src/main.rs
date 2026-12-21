@@ -38,6 +38,51 @@ struct AppState {
     shutdown: bool,
 }
 
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc: u32 = 0xFFFF_FFFF;
+    for &b in bytes {
+        crc ^= b as u32;
+        for _ in 0..8 {
+            let mask = (crc & 1).wrapping_neg();
+            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+        }
+    }
+    !crc
+}
+fn write_u16(buf: &mut Vec<u8>, v: u16) { buf.extend_from_slice(&v.to_le_bytes()); }
+fn write_u32(buf: &mut Vec<u8>, v: u32) { buf.extend_from_slice(&v.to_le_bytes()); }
+fn build_zip(dir: &Path) -> Result<(Vec<u8>, String), String> {
+    let mut names: Vec<PathBuf> = fs::read_dir(dir).map_err(|e| e.to_string())?
+        .filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_file())
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).map(|n| n != ".gitkeep").unwrap_or(false)).collect();
+    names.sort_by(|a, b| a.file_name().unwrap_or_default().to_string_lossy().to_lowercase()
+        .cmp(&b.file_name().unwrap_or_default().to_string_lossy().to_lowercase()));
+    if names.is_empty() { return Err("no files".into()); }
+    let mut out: Vec<u8> = Vec::new();
+    let mut central: Vec<u8> = Vec::new();
+    let (dos_t, dos_d): (u16, u16) = (0, 0);
+    for path in &names {
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string();
+        let data = fs::read(path).map_err(|e| e.to_string())?;
+        let crc = crc32(&data);
+        let size = data.len() as u32;
+        let name_bytes = name.as_bytes();
+        let local_off = out.len() as u32;
+        write_u32(&mut out, 0x04034b50); write_u16(&mut out, 20); write_u16(&mut out, 0); write_u16(&mut out, 0);
+        write_u16(&mut out, dos_t); write_u16(&mut out, dos_d); write_u32(&mut out, crc); write_u32(&mut out, size); write_u32(&mut out, size);
+        write_u16(&mut out, name_bytes.len() as u16); write_u16(&mut out, 0); out.extend_from_slice(name_bytes); out.extend_from_slice(&data);
+        write_u32(&mut central, 0x02014b50); write_u16(&mut central, 20); write_u16(&mut central, 20); write_u16(&mut central, 0); write_u16(&mut central, 0);
+        write_u16(&mut central, dos_t); write_u16(&mut central, dos_d); write_u32(&mut central, crc); write_u32(&mut central, size); write_u32(&mut central, size);
+        write_u16(&mut central, name_bytes.len() as u16); write_u16(&mut central, 0); write_u16(&mut central, 0); write_u16(&mut central, 0); write_u16(&mut central, 0);
+        write_u32(&mut central, 0); write_u32(&mut central, local_off); central.extend_from_slice(name_bytes);
+    }
+    let cd_offset = out.len() as u32; let cd_size = central.len() as u32; let count = names.len() as u16;
+    out.extend_from_slice(&central);
+    write_u32(&mut out, 0x06054b50); write_u16(&mut out, 0); write_u16(&mut out, 0); write_u16(&mut out, count); write_u16(&mut out, count);
+    write_u32(&mut out, cd_size); write_u32(&mut out, cd_offset); write_u16(&mut out, 0);
+    Ok((out, "DropNest-files.zip".to_string()))
+}
+
 fn main() {
     let share_dir = resolve_share_dir();
     if let Err(e) = fs::create_dir_all(&share_dir) {
@@ -113,6 +158,26 @@ fn handle_request(mut request: tiny_http::Request, state: &Arc<Mutex<AppState>>)
             respond_json(request, &info);
             false
         }
+        (Method::Get, "/api/download-all") => {
+            let share_dir = state.lock().unwrap().share_dir.clone();
+            match build_zip(&share_dir) {
+                Ok((bytes, name)) => {
+                    let mut response = Response::from_data(bytes);
+                    response = response.with_header(Header::from_bytes(&b"Content-Type"[..], &b"application/zip"[..]).unwrap());
+                    if let Ok(h) = Header::from_bytes(&b"Content-Disposition"[..], format!("attachment; filename=\"{}\"", name).as_bytes()) {
+                        response = response.with_header(h);
+                    }
+                    if let Ok(h) = Header::from_bytes(&b"Cache-Control"[..], &b"no-store"[..]) {
+                        response = response.with_header(h);
+                    }
+                    let _ = request.respond(response);
+                }
+                Err(_) => {
+                    let _ = request.respond(Response::from_string("no files").with_status_code(StatusCode(404)));
+                }
+            }
+            false
+        }
         (Method::Get, "/api/files") => {
             let share_dir = state.lock().unwrap().share_dir.clone();
             let files = list_files(&share_dir);
@@ -165,6 +230,57 @@ fn handle_request(mut request: tiny_http::Request, state: &Arc<Mutex<AppState>>)
                     let _ = request.respond(Response::from_string("delete failed").with_status_code(StatusCode(500)));
                 }
             }
+            false
+        }
+        (Method::Post, "/api/rename") => {
+            let share_dir = state.lock().unwrap().share_dir.clone();
+            let mut body: Vec<u8> = Vec::new();
+            if request.as_reader().read_to_end(&mut body).is_err() {
+                let _ = request.respond(Response::from_string("bad request").with_status_code(StatusCode(400)));
+                return false;
+            }
+            let v: serde_json::Value = match serde_json::from_slice(&body) {
+                Ok(v) => v,
+                Err(_) => { let _ = request.respond(Response::from_string("bad json").with_status_code(StatusCode(400))); return false; }
+            };
+            let items = match v.get("items").and_then(|x| x.as_array()) {
+                Some(a) if !a.is_empty() => a,
+                _ => { let _ = request.respond(Response::from_string("no items").with_status_code(StatusCode(400))); return false; }
+            };
+            let mut pairs: Vec<(String, String)> = Vec::new();
+            let mut seen_src = std::collections::HashSet::new();
+            let mut seen_dst = std::collections::HashSet::new();
+            for it in items {
+                let src = sanitize_filename(it.get("from").and_then(|x| x.as_str()).unwrap_or(""));
+                let dst = sanitize_filename(it.get("to").and_then(|x| x.as_str()).unwrap_or(""));
+                if src.is_empty() || dst.is_empty() { let _ = request.respond(Response::from_string("invalid name").with_status_code(StatusCode(400))); return false; }
+                let sl = src.to_lowercase(); let dl = dst.to_lowercase();
+                if !seen_src.insert(sl.clone()) || !seen_dst.insert(dl.clone()) { let _ = request.respond(Response::from_string("duplicate name").with_status_code(StatusCode(400))); return false; }
+                pairs.push((src, dst));
+            }
+            let existing: std::collections::HashSet<String> = fs::read_dir(&share_dir).ok().into_iter().flat_map(|rd| rd.flatten())
+                .filter(|e| e.path().is_file()).filter_map(|e| e.file_name().to_str().map(|s| s.to_lowercase())).collect();
+            let src_set: std::collections::HashSet<String> = pairs.iter().map(|(s, _)| s.to_lowercase()).collect();
+            for (src, dst) in &pairs {
+                if !existing.contains(&src.to_lowercase()) { let _ = request.respond(Response::from_string("not found").with_status_code(StatusCode(404))); return false; }
+                let dl = dst.to_lowercase();
+                if existing.contains(&dl) && !src_set.contains(&dl) { let _ = request.respond(Response::from_string("target exists").with_status_code(StatusCode(409))); return false; }
+            }
+            let mut temps: Vec<(Option<PathBuf>, String)> = Vec::new();
+            let mut ok = true;
+            for (i, (src, dst)) in pairs.iter().enumerate() {
+                if src == dst { temps.push((None, dst.clone())); continue; }
+                let tmp = share_dir.join(format!(".__dropnest_tmp_{}_{}__", std::process::id(), i));
+                match fs::rename(share_dir.join(src), &tmp) { Ok(_) => temps.push((Some(tmp), dst.clone())), Err(_) => { ok = false; break; } }
+            }
+            if ok {
+                for (tmp, dst) in &temps {
+                    if let Some(t) = tmp { if fs::rename(t, share_dir.join(dst)).is_err() { ok = false; break; } }
+                }
+            }
+            if !ok { let _ = request.respond(Response::from_string("rename failed").with_status_code(StatusCode(500))); return false; }
+            let renamed = pairs.iter().filter(|(s, d)| s != d).count();
+            respond_json(request, &serde_json::json!({"ok": true, "renamed": renamed}));
             false
         }
         (Method::Get, p) if p.starts_with("/files/") => {

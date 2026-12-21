@@ -20,6 +20,30 @@ const I18N = {
     library_title: "Thư viện file",
     library_desc: "Xem trước, mở hoặc tải xuống bất kỳ tệp nào.",
     files_badge: "{n} tệp",
+    download_all: "Tải tất cả",
+    rename: "Đổi tên nhanh",
+    rename_title: "Đổi tên nhanh theo mẫu",
+    rename_desc: "Đặt tên theo khối: [Tiền tố] + [Phần giữa] + [Nhãn số] + [Số/Chữ] + [Hậu tố]. Xem trước rồi mới áp dụng.",
+    rename_prefix: "Ô 1 - Tiền tố",
+    rename_middle: "Ô 2 - Phần giữa (tuỳ chọn)",
+    rename_seq_label: "Nhãn số (vd: số, lần)",
+    rename_suffix: "Hậu tố (trước đuôi file)",
+    rename_start: "Bắt đầu từ",
+    rename_pad: "Độ dài số (0 = tự)",
+    rename_sep: "Ký tự nối",
+    rename_case: "Kiểu thứ tự",
+    rename_case_num: "1, 2, 3...",
+    rename_case_alpha: "A, B, C...",
+    rename_apply: "Áp dụng đổi tên",
+    rename_preview: "Xem trước",
+    rename_nochange: "Không có thay đổi.",
+    rename_done: "Đã đổi tên {n} tệp.",
+    rename_failed: "Đổi tên thất bại.",
+    rename_scope: "Phạm vi",
+    rename_scope_all: "Tất cả file",
+    rename_scope_selected: "Chỉ file đã chọn",
+    rename_select: "Chọn",
+    rename_conflict: "Tên mới bị trùng. Hãy đổi mẫu.",
     empty_title: "Chưa có file nào",
     empty_desc: "Tải file lên bằng biểu mẫu phía trên, hoặc thêm file vào thư mục <b>shared_files</b>.",
     preview: "Xem trước",
@@ -54,6 +78,28 @@ const I18N = {
     library_title: "File library",
     library_desc: "Preview, open, or download any file.",
     files_badge: "{n} files",
+    download_all: "Download all",
+    rename: "Quick rename",
+    rename_title: "Bulk rename by pattern",
+    rename_desc: "Build names from blocks: [prefix][middle][number/order]. Preview before applying.",
+    rename_prefix: "Box 1 - Prefix",
+    rename_middle: "Box 2 - Middle (optional)",
+    rename_suffix: "Suffix (before extension)",
+    rename_start: "Start at",
+    rename_pad: "Number padding (01, 001)",
+    rename_sep: "Separator",
+    rename_case: "Sequence",
+    rename_case_num: "1, 2, 3...",
+    rename_case_alpha: "A, B, C...",
+    rename_apply: "Apply rename",
+    rename_preview: "Preview",
+    rename_nochange: "No changes.",
+    rename_done: "Renamed {n} files.",
+    rename_failed: "Rename failed.",
+    rename_scope: "Scope",
+    rename_scope_all: "All files",
+    rename_scope_selected: "Selected files only",
+    rename_select: "Select",
     empty_title: "No files yet",
     empty_desc: "Upload files using the form above, or add them to the <b>shared_files</b> folder.",
     preview: "Preview",
@@ -145,9 +191,19 @@ function applyStaticText() {
 function renderCounts() {
   const n = currentFiles.length;
   document.getElementById('fileCountPill').textContent = n;
-  const suffix = currentLang === 'vi' ? 'tệp đang có' : 'files here';
+  const suffix = currentLang === 'vi' ? 't?p ?ang c?' : 'files here';
   document.getElementById('t-files-count-suffix').textContent = suffix;
   document.getElementById('fileCountBadge').textContent = t('files_badge', { n });
+  const dlAll = document.getElementById('downloadAllBtn');
+  if (dlAll) {
+    dlAll.textContent = t('download_all');
+    dlAll.classList.toggle('disabled', n === 0);
+    dlAll.setAttribute('aria-disabled', n === 0 ? 'true' : 'false');
+    dlAll.tabIndex = n === 0 ? -1 : 0;
+    dlAll.href = n === 0 ? '#' : ('/api/download-all?t=' + Date.now());
+  }
+  const rnBtn = document.getElementById('renameOpenBtn');
+  if (rnBtn) { rnBtn.textContent = t('rename'); rnBtn.disabled = n === 0; }
 }
 
 function fileKind(ext) {
@@ -432,6 +488,175 @@ function stopAutoRefresh() {
   }
 }
 
+
+let renameSelected = new Set();
+
+function alphaSeq(n) {
+  // 0 -> A, 25 -> Z, 26 -> AA
+  let s = '';
+  n = Math.max(0, Math.floor(n));
+  while (true) {
+    s = String.fromCharCode(65 + (n % 26)) + s;
+    n = Math.floor(n / 26) - 1;
+    if (n < 0) break;
+  }
+  return s;
+}
+
+function buildRenamePlan() {
+  const prefix = (document.getElementById('rnPrefix').value || '').trim();
+  const middle = (document.getElementById('rnMiddle').value || '').trim();
+  const seqLabel = (document.getElementById('rnSeqLabel').value || '').trim();
+  const suffix = (document.getElementById('rnSuffix').value || '').trim();
+  const sepRaw = document.getElementById('rnSep').value;
+  const sep = sepRaw === '' ? '_' : sepRaw;
+  const start = parseInt(document.getElementById('rnStart').value || '1', 10);
+  const padRaw = parseInt(document.getElementById('rnPad').value || '0', 10);
+  const pad = isNaN(padRaw) ? 0 : Math.max(0, Math.min(6, padRaw));
+  const mode = document.getElementById('rnCase').value || 'num';
+  const scopeSel = document.querySelector('input[name="rnScope"]:checked');
+  const scope = scopeSel ? scopeSel.value : 'all';
+
+  const source = (scope === 'selected')
+    ? currentFiles.filter(f => renameSelected.has(f.name))
+    : currentFiles.slice();
+
+  // keep stable, readable ordering for bulk rename (natural-ish by name)
+  source.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+
+  const total = source.length;
+  const autoPad = total > 0 ? String((isNaN(start) ? 1 : start) + total - 1).length : 1;
+  const usePad = pad > 0 ? pad : autoPad;
+
+  const used = new Set();
+  const plan = [];
+  let conflict = false;
+
+  source.forEach((f, idx) => {
+    const n = (isNaN(start) ? 1 : start) + idx;
+    const seq = mode === 'alpha' ? alphaSeq((isNaN(start) ? 1 : start) - 1 + idx) : String(n).padStart(usePad, '0');
+    const parts = [];
+    if (prefix) parts.push(prefix);
+    if (middle) parts.push(middle);
+    // example: label "s?" + seq "1" => "s?1" (or "s? 1" if label already ends with space)
+    const seqPart = seqLabel ? (seqLabel + seq) : seq;
+    parts.push(seqPart);
+    let base = parts.join(sep);
+    if (suffix) base = base + sep + suffix;
+    // sanitize (Windows-safe) and trim separators/spaces
+    base = base.replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, ' ').trim();
+    if (!base) base = (f.name.replace(/\.[^.]+$/, '') || 'file');
+    const ext = f.ext ? ('.' + f.ext) : (f.name.includes('.') ? f.name.slice(f.name.lastIndexOf('.')) : '');
+    let newName = base + ext;
+    const key = newName.toLowerCase();
+    if (used.has(key)) conflict = true;
+    used.add(key);
+    plan.push({ from: f.name, to: newName, changed: f.name !== newName });
+  });
+
+  // conflict with existing files not in scope
+  if (!conflict) {
+    const sourceNames = new Set(source.map(f => f.name.toLowerCase()));
+    const existingOther = new Set(currentFiles.filter(f => !sourceNames.has(f.name.toLowerCase())).map(f => f.name.toLowerCase()));
+    for (const it of plan) {
+      if (existingOther.has(it.to.toLowerCase())) { conflict = true; break; }
+    }
+  }
+
+  return { plan, conflict, scope };
+}
+
+function renderRenamePreview() {
+  const list = document.getElementById('renameList');
+  const { plan, conflict } = buildRenamePlan();
+  document.getElementById('renameCount').textContent = plan.length ? (plan.filter(p => p.changed).length + '/' + plan.length) : '';
+  if (!plan.length) {
+    list.innerHTML = '<div class="rename-empty">' + escapeHtml(t('rename_nochange')) + '</div>';
+    return;
+  }
+  const scopeSel = document.querySelector('input[name="rnScope"]:checked');
+  const scope = scopeSel ? scopeSel.value : 'all';
+  list.innerHTML = plan.map(item => {
+    const checked = scope === 'selected' ? 'checked' : (renameSelected.has(item.from) ? 'checked' : '');
+    return '<div class="rename-row">'
+      + '<div><input type="checkbox" class="rn-sel" data-name="' + escapeHtml(item.from) + '" ' + checked + '></div>'
+      + '<div class="old" title="' + escapeHtml(item.from) + '">' + escapeHtml(item.from) + '</div>'
+      + '<div class="arrow">?</div>'
+      + '<div class="new ' + (item.changed ? 'changed' : '') + '" title="' + escapeHtml(item.to) + '">' + escapeHtml(item.to) + '</div>'
+      + '</div>';
+  }).join('');
+  list.querySelectorAll('.rn-sel').forEach(cb => {
+    cb.addEventListener('change', () => {
+      const name = cb.dataset.name;
+      if (cb.checked) renameSelected.add(name); else renameSelected.delete(name);
+      // if user toggles selection while in "all" scope, switch to selected
+      const allRadio = document.getElementById('rnScopeAll');
+      const selRadio = document.getElementById('rnScopeSelected');
+      if (allRadio && allRadio.checked) { selRadio.checked = true; }
+      renderRenamePreview();
+    });
+  });
+  const applyBtn = document.getElementById('renameApplyBtn');
+  applyBtn.disabled = conflict || plan.every(p => !p.changed);
+  applyBtn.dataset.conflict = conflict ? '1' : '0';
+}
+
+function openRenameModal() {
+  renameSelected = new Set(currentFiles.map(f => f.name));
+  document.getElementById('renameTitle').textContent = t('rename_title');
+  document.getElementById('renameDesc').textContent = t('rename_desc');
+  document.getElementById('lblPrefix').textContent = t('rename_prefix');
+  document.getElementById('lblMiddle').textContent = t('rename_middle');
+  document.getElementById('lblSeqLabel').textContent = t('rename_seq_label');
+  document.getElementById('lblSep').textContent = t('rename_sep');
+  document.getElementById('lblStart').textContent = t('rename_start');
+  document.getElementById('lblPad').textContent = t('rename_pad');
+  document.getElementById('lblCase').textContent = t('rename_case');
+  document.getElementById('lblSuffix').textContent = t('rename_suffix');
+  document.getElementById('optNum').textContent = t('rename_case_num');
+  document.getElementById('optAlpha').textContent = t('rename_case_alpha');
+  document.getElementById('lblScope').textContent = t('rename_scope');
+  document.getElementById('lblScopeAll').textContent = t('rename_scope_all');
+  document.getElementById('lblScopeSelected').textContent = t('rename_scope_selected');
+  document.getElementById('lblPreview').textContent = t('rename_preview');
+  document.getElementById('renameApplyBtn').textContent = t('rename_apply');
+  document.getElementById('renameClose').textContent = t('close');
+  document.getElementById('rnScopeAll').checked = true;
+  renderRenamePreview();
+  const modal = document.getElementById('renameModal');
+  modal.classList.add('show');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeRenameModal() {
+  document.getElementById('renameModal').classList.remove('show');
+  document.body.style.overflow = '';
+}
+
+async function applyRename() {
+  const { plan, conflict } = buildRenamePlan();
+  if (conflict) { showToast(t('rename_conflict')); return; }
+  const changes = plan.filter(p => p.changed).map(p => ({ from: p.from, to: p.to }));
+  if (!changes.length) { showToast(t('rename_nochange')); return; }
+  const btn = document.getElementById('renameApplyBtn');
+  btn.disabled = true;
+  try {
+    const res = await fetch('/api/rename', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: changes })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) throw new Error(data.error || 'rename failed');
+    closeRenameModal();
+    showToast(t('rename_done', { n: data.renamed ?? changes.length }));
+    await loadFiles(true);
+  } catch (e) {
+    showToast(t('rename_failed'));
+  } finally {
+    btn.disabled = false;
+  }
+}
 function init() {
   document.querySelectorAll('.lang-btn').forEach(btn => {
     btn.addEventListener('click', () => setLang(btn.dataset.lang));
@@ -466,6 +691,30 @@ function init() {
   document.getElementById('modalDelete').addEventListener('click', () => {
     if (currentPreview && currentPreview.name) deleteFile(currentPreview.name);
   });
+
+  const dlAllBtn = document.getElementById('downloadAllBtn');
+  if (dlAllBtn) {
+    dlAllBtn.addEventListener('click', (e) => {
+      if (!currentFiles.length) e.preventDefault();
+    });
+  }
+
+  const renameOpenBtn = document.getElementById('renameOpenBtn');
+  if (renameOpenBtn) renameOpenBtn.addEventListener('click', openRenameModal);
+  const renameClose = document.getElementById('renameClose');
+  if (renameClose) renameClose.addEventListener('click', closeRenameModal);
+  const renameModal = document.getElementById('renameModal');
+  if (renameModal) renameModal.addEventListener('click', (e) => { if (e.target.id === 'renameModal') closeRenameModal(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeRenameModal(); });
+  const renameApplyBtn = document.getElementById('renameApplyBtn');
+  if (renameApplyBtn) renameApplyBtn.addEventListener('click', applyRename);
+  ['rnPrefix','rnMiddle','rnSeqLabel','rnSep','rnStart','rnPad','rnCase','rnSuffix'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('input', renderRenamePreview);
+    el.addEventListener('change', renderRenamePreview);
+  });
+  document.querySelectorAll('input[name="rnScope"]').forEach(r => r.addEventListener('change', renderRenamePreview));
   document.getElementById('previewModal').addEventListener('click', (e) => { if (e.target.id === 'previewModal') closePreview(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePreview(); });
 

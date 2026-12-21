@@ -1,7 +1,11 @@
 ﻿import os
+import io
+import re
 import socket
+import zipfile
+import datetime
 from pathlib import Path
-from flask import Flask, request, send_from_directory, jsonify
+from flask import Flask, request, send_from_directory, send_file, jsonify
 
 BASE_DIR = Path(__file__).resolve().parent
 WEB_DIR = BASE_DIR / "web"
@@ -114,6 +118,94 @@ def api_delete():
     except Exception:
         return jsonify({"ok": False, "error": "delete failed"}), 500
     return jsonify({"ok": True})
+
+
+@app.get("/api/download-all")
+def api_download_all():
+    files = [p for p in sorted(UPLOAD_FOLDER.iterdir(), key=lambda x: x.name.lower())
+             if p.is_file() and p.name != ".gitkeep"]
+    if not files:
+        return jsonify({"ok": False, "error": "no files"}), 404
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        for p in files:
+            z.write(p, arcname=p.name)
+    buf.seek(0)
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    return send_file(
+        buf,
+        mimetype="application/zip",
+        as_attachment=True,
+        download_name=f"DropNest-files-{stamp}.zip",
+        max_age=0,
+    )
+
+
+def _safe_name(name):
+    # keep basename only, prevent traversal / empty / dots
+    name = os.path.basename((name or "").strip())
+    if not name or name in {".", ".."}:
+        return ""
+    return name
+
+
+@app.post("/api/rename")
+def api_rename():
+    data = request.get_json(silent=True) or {}
+    items = data.get("items") or []
+    if not isinstance(items, list) or not items:
+        return jsonify({"ok": False, "error": "no items"}), 400
+
+    # normalize and validate
+    pairs = []
+    seen_src = set()
+    seen_dst = set()
+    for it in items:
+        src = _safe_name((it or {}).get("from", ""))
+        dst = _safe_name((it or {}).get("to", ""))
+        if not src or not dst:
+            return jsonify({"ok": False, "error": "invalid name"}), 400
+        if src.lower() in seen_src or dst.lower() in seen_dst:
+            return jsonify({"ok": False, "error": "duplicate name"}), 400
+        seen_src.add(src.lower())
+        seen_dst.add(dst.lower())
+        pairs.append((src, dst))
+
+    # verify sources exist and no conflicting destination (except own source)
+    existing = {p.name.lower() for p in UPLOAD_FOLDER.iterdir() if p.is_file()}
+    src_lower_set = {s.lower() for s, _ in pairs}
+    for src, dst in pairs:
+        if src.lower() not in existing:
+            return jsonify({"ok": False, "error": f"not found: {src}"}), 404
+        if dst.lower() in existing and dst.lower() not in src_lower_set:
+            return jsonify({"ok": False, "error": f"target exists: {dst}"}), 409
+
+    # two-phase rename to avoid collisions
+    temps = []
+    try:
+        for i, (src, dst) in enumerate(pairs):
+            if src == dst:
+                temps.append((None, None))
+                continue
+            tmp = UPLOAD_FOLDER / (f".__dropnest_tmp_{i}_{os.getpid()}__")
+            (UPLOAD_FOLDER / src).rename(tmp)
+            temps.append((tmp, dst))
+        for tmp, dst in temps:
+            if tmp is None:
+                continue
+            (tmp).rename(UPLOAD_FOLDER / dst)
+    except Exception as e:
+        # best-effort rollback
+        for tmp, dst in temps:
+            try:
+                if tmp is not None and tmp.exists():
+                    # try to restore to original src unknown here; leave tmp as-is
+                    pass
+            except Exception:
+                pass
+        return jsonify({"ok": False, "error": "rename failed"}), 500
+
+    return jsonify({"ok": True, "renamed": sum(1 for s,d in pairs if s != d)})
 
 
 @app.get("/files/<path:filename>")

@@ -68,12 +68,58 @@
           <h2 id="t-library-title"></h2>
           <p id="t-library-desc"></p>
         </div>
-        <div class="count" id="fileCountBadge"></div>
+        <div class="section-actions">
+          <div class="count" id="fileCountBadge"></div>
+          <button class="btn-secondary" id="renameOpenBtn" type="button"></button>
+          <a class="btn-secondary" id="downloadAllBtn" href="/api/download-all"></a>
+        </div>
       </div>
       <div id="libraryBody"></div>
     </section>
 
     <div class="footer" id="t-footer"></div>
+  </div>
+
+  <div class="modal" id="renameModal" aria-hidden="true">
+    <div class="modal-dialog rename-dialog" role="dialog" aria-modal="true">
+      <div class="modal-bar">
+        <div class="modal-title" id="renameTitle"></div>
+        <div class="modal-actions">
+          <button class="icon-btn close" type="button" id="renameClose"></button>
+        </div>
+      </div>
+      <div class="rename-body">
+        <p class="rename-desc" id="renameDesc"></p>
+        <div class="rename-grid">
+          <label class="field"><span id="lblPrefix"></span><input id="rnPrefix" type="text" placeholder="Bi?u m?u b?o c?o"></label>
+          <label class="field"><span id="lblMiddle"></span><input id="rnMiddle" type="text" placeholder="c?a ?ng"></label>
+          <label class="field"><span id="lblSeqLabel"></span><input id="rnSeqLabel" type="text" placeholder="s?"></label>
+          <label class="field"><span id="lblSep"></span><input id="rnSep" type="text" value="_" maxlength="8"></label>
+          <label class="field"><span id="lblStart"></span><input id="rnStart" type="number" value="1" min="0"></label>
+          <label class="field"><span id="lblPad"></span><input id="rnPad" type="number" value="0" min="0" max="6"></label>
+          <label class="field"><span id="lblCase"></span>
+            <select id="rnCase">
+              <option value="num" id="optNum"></option>
+              <option value="alpha" id="optAlpha"></option>
+            </select>
+          </label>
+          <label class="field"><span id="lblSuffix"></span><input id="rnSuffix" type="text" placeholder=""></label>
+        </div>
+        <div class="rename-scope-row">
+          <span id="lblScope"></span>
+          <label class="radio"><input type="radio" name="rnScope" value="all" id="rnScopeAll" checked> <span id="lblScopeAll"></span></label>
+          <label class="radio"><input type="radio" name="rnScope" value="selected" id="rnScopeSelected"> <span id="lblScopeSelected"></span></label>
+        </div>
+        <div class="rename-preview-head">
+          <span id="lblPreview"></span>
+          <span class="rename-count" id="renameCount"></span>
+        </div>
+        <div class="rename-list" id="renameList"></div>
+        <div class="rename-actions">
+          <button class="btn-primary" type="button" id="renameApplyBtn"></button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div class="modal" id="previewModal" aria-hidden="true">
