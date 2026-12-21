@@ -1,4 +1,4 @@
-﻿"use strict";
+"use strict";
 
 const I18N = {
   vi: {
@@ -26,6 +26,9 @@ const I18N = {
     download: "Tải xuống",
     open_new: "Mở tab mới",
     close: "Đóng",
+    delete: "Xóa",
+    confirm_delete: "Xóa tệp \"{name}\"?",
+    delete_failed: "Không thể xóa tệp. Vui lòng thử lại.",
     no_preview: "Định dạng này chưa có bản xem trước trực quan.",
     footer: "DropNest • Chia sẻ file đơn giản trong mạng nội bộ",
     qr_unavailable: "QR không khả dụng",
@@ -57,6 +60,9 @@ const I18N = {
     download: "Download",
     open_new: "Open in new tab",
     close: "Close",
+    delete: "Delete",
+    confirm_delete: "Delete \"{name}\"?",
+    delete_failed: "Could not delete the file. Please try again.",
     no_preview: "This file type doesn't have a visual preview yet.",
     footer: "DropNest • Simple file sharing on your local network",
     qr_unavailable: "QR unavailable",
@@ -68,6 +74,9 @@ const I18N = {
 let currentLang = localStorage.getItem('dropnest_lang') || ((navigator.language || '').toLowerCase().startsWith('vi') ? 'vi' : 'en');
 let shareUrl = '';
 let currentFiles = [];
+let lastFingerprint = '';
+let refreshTimer = null;
+let isUploading = false;
 
 function t(key, vars) {
   const dict = I18N[currentLang] || I18N.vi;
@@ -95,7 +104,7 @@ function setLang(lang) {
     btn.classList.toggle('active', btn.dataset.lang === currentLang);
   });
   applyStaticText();
-  renderFiles(currentFiles);
+  renderFiles(currentFiles, true);
   updateFileLabel();
 }
 
@@ -117,24 +126,25 @@ function applyStaticText() {
     const el = document.getElementById(id);
     if (!el) return;
     if (id === 't-files-count-suffix') {
-      // handled in renderCounts
       return;
     }
     el.textContent = t(map[id]);
   });
   document.getElementById('copyBtn').textContent = t('copy_link');
-  document.getElementById('uploadBtn').textContent = t('upload_btn');
+  const uploadBtn = document.getElementById('uploadBtn');
+  if (!isUploading) uploadBtn.textContent = t('upload_btn');
   document.getElementById('t-tip').innerHTML = t('tip_html');
   document.getElementById('modalDownload').textContent = t('download');
   document.getElementById('modalOpen').textContent = t('open_new');
   document.getElementById('modalClose').textContent = t('close');
+  const delBtn = document.getElementById('modalDelete');
+  if (delBtn) delBtn.textContent = t('delete');
   renderCounts();
 }
 
 function renderCounts() {
   const n = currentFiles.length;
   document.getElementById('fileCountPill').textContent = n;
-  // files_count is like "{n} tệp đang có" - we split for the pill layout
   const suffix = currentLang === 'vi' ? 'tệp đang có' : 'files here';
   document.getElementById('t-files-count-suffix').textContent = suffix;
   document.getElementById('fileCountBadge').textContent = t('files_badge', { n });
@@ -142,7 +152,7 @@ function renderCounts() {
 
 function fileKind(ext) {
   ext = (ext || '').toLowerCase();
-  if (['png','jpg','jpeg','gif','webp','bmp','svg','avif'].includes(ext)) return 'image';
+  if (['png','jpg','jpeg','gif','webp','bmp','svg','avif','heic','heif'].includes(ext)) return 'image';
   if (['mp4','webm','mov','m4v'].includes(ext)) return 'video';
   if (['mp3','wav','m4a','aac','flac','ogg'].includes(ext)) return 'audio';
   if (ext === 'pdf') return 'pdf';
@@ -157,9 +167,19 @@ function humanSize(bytes) {
   return (i === 0 ? String(Math.round(size)) : size.toFixed(1)) + ' ' + units[i];
 }
 
-function renderFiles(files) {
-  currentFiles = files || [];
+function fingerprint(files) {
+  return JSON.stringify((files || []).map(f => [f.name, f.size, f.mtime || 0].join('|')));
+}
+
+function renderFiles(files, force) {
+  const next = files || [];
+  const fp = fingerprint(next);
+  const changed = fp !== lastFingerprint;
+  currentFiles = next;
+  lastFingerprint = fp;
   renderCounts();
+  if (!changed && !force) return;
+
   const body = document.getElementById('libraryBody');
   if (!currentFiles.length) {
     body.innerHTML = '<div class="empty"><div class="empty-icon">📁</div><h3>' + escapeHtml(t('empty_title')) + '</h3><p>' + t('empty_desc') + '</p></div>';
@@ -169,17 +189,18 @@ function renderFiles(files) {
   grid.className = 'grid';
   currentFiles.forEach((f, idx) => {
     const kind = fileKind(f.ext);
-    const viewUrl = '/files/' + encodeURIComponent(f.name);
-    const dlUrl = viewUrl + '?download=1';
+    const ver = f.mtime ? ('?v=' + encodeURIComponent(f.mtime)) : '';
+    const viewUrl = '/files/' + encodeURIComponent(f.name) + ver;
+    const dlUrl = '/files/' + encodeURIComponent(f.name) + '?download=1' + (f.mtime ? '&v=' + encodeURIComponent(f.mtime) : '');
     const card = document.createElement('article');
     card.className = 'card';
-    card.style.animationDelay = (idx * 0.03) + 's';
+    card.style.animationDelay = Math.min(idx * 0.03, 0.3) + 's';
 
     let thumbInner = '';
     if (kind === 'image') {
-      thumbInner = '<img src="' + viewUrl + '" alt="' + escapeHtml(f.name) + '" loading="lazy">';
+      thumbInner = '<img src="' + viewUrl + '" alt="' + escapeHtml(f.name) + '" loading="lazy" decoding="async">';
     } else if (kind === 'video') {
-      thumbInner = '<video src="' + viewUrl + '" preload="metadata" muted playsinline></video>';
+      thumbInner = '<div class="file-icon video">▶</div><div class="video-hint">Video</div>';
     } else if (kind === 'audio') {
       thumbInner = '<div class="file-icon audio">♪</div>';
     } else if (kind === 'pdf') {
@@ -199,32 +220,58 @@ function renderFiles(files) {
       +   '<div class="actions">'
       +     '<button type="button" class="btn btn-view" data-name="' + escapeHtml(f.name) + '" data-url="' + viewUrl + '" data-download="' + dlUrl + '" data-kind="' + kind + '">' + escapeHtml(t('preview')) + '</button>'
       +     '<a class="btn btn-dl" href="' + dlUrl + '">' + escapeHtml(t('download')) + '</a>'
+      +     '<button type="button" class="btn btn-danger btn-delete" data-name="' + escapeHtml(f.name) + '" title="' + escapeHtml(t('delete')) + '">✕</button>'
       +   '</div>'
       + '</div>';
 
-    card.querySelector('.thumb').addEventListener('click', function() { openPreview(this); });
+    const thumb = card.querySelector('.thumb');
+    thumb.addEventListener('click', function() { openPreview(this); });
     card.querySelector('.btn-view').addEventListener('click', function() { openPreview(this); });
+    card.querySelector('.btn-delete').addEventListener('click', function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      deleteFile(this.dataset.name || '');
+    });
+
+    const img = card.querySelector('img');
+    if (img) {
+      img.addEventListener('error', function() {
+        const wrap = this.closest('.thumb');
+        if (!wrap) return;
+        this.remove();
+        const fallback = document.createElement('div');
+        fallback.className = 'file-icon other';
+        fallback.textContent = '🖼';
+        wrap.appendChild(fallback);
+      }, { once: true });
+    }
+
     grid.appendChild(card);
   });
   body.innerHTML = '';
   body.appendChild(grid);
 }
 
+let currentPreview = null;
+
 function openPreview(el) {
   const name = el.dataset.name || '';
   const url = el.dataset.url || '';
   const download = el.dataset.download || url;
   const kind = el.dataset.kind || 'other';
+  currentPreview = { name, url, download, kind };
   const modal = document.getElementById('previewModal');
   document.getElementById('modalTitle').textContent = name;
   document.getElementById('modalDownload').href = download;
   document.getElementById('modalOpen').href = url;
+  const delBtn = document.getElementById('modalDelete');
+  if (delBtn) delBtn.dataset.name = name;
   const content = document.getElementById('modalContent');
   let html = '';
   if (kind === 'image') {
-    html = '<img src="' + url + '" alt="' + escapeHtml(name) + '">';
+    html = '<img src="' + url + '" alt="' + escapeHtml(name) + '" decoding="async">';
   } else if (kind === 'video') {
-    html = '<video src="' + url + '" controls autoplay playsinline></video>';
+    html = '<video src="' + url + '" controls autoplay playsinline preload="metadata"></video>';
   } else if (kind === 'audio') {
     html = '<div style="width:min(100%,560px);text-align:center;">'
       + '<div class="file-icon audio" style="margin:0 auto 18px;width:84px;height:84px;font-size:34px;">♪</div>'
@@ -236,6 +283,14 @@ function openPreview(el) {
     html = '<div class="generic-preview"><div class="big-icon">📄</div><p><strong>' + escapeHtml(name) + '</strong><br>' + escapeHtml(t('no_preview')) + '</p><a class="icon-btn" href="' + download + '">' + escapeHtml(t('download')) + '</a></div>';
   }
   content.innerHTML = html;
+
+  const img = content.querySelector('img');
+  if (img) {
+    img.addEventListener('error', function() {
+      content.innerHTML = '<div class="generic-preview"><div class="big-icon">🖼</div><p><strong>' + escapeHtml(name) + '</strong><br>' + escapeHtml(t('no_preview')) + '</p><a class="icon-btn" href="' + download + '">' + escapeHtml(t('download')) + '</a></div>';
+    }, { once: true });
+  }
+
   modal.classList.add('show');
   document.body.style.overflow = 'hidden';
 }
@@ -245,6 +300,7 @@ function closePreview() {
   modal.classList.remove('show');
   document.getElementById('modalContent').innerHTML = '';
   document.body.style.overflow = '';
+  currentPreview = null;
 }
 
 function showToast(msg) {
@@ -259,7 +315,7 @@ function showToast(msg) {
 function updateFileLabel() {
   const input = document.getElementById('fileInput');
   const label = document.getElementById('fileLabel');
-  const files = Array.from(input.files || []);
+  const files = Array.from((input && input.files) || []);
   if (!files.length) {
     label.textContent = t('pick_hint');
     return;
@@ -273,7 +329,7 @@ function updateFileLabel() {
 
 async function loadInfo() {
   try {
-    const res = await fetch('/api/info');
+    const res = await fetch('/api/info', { cache: 'no-store' });
     const info = await res.json();
     shareUrl = info.url || window.location.origin;
     document.getElementById('pageUrlText').textContent = shareUrl;
@@ -299,13 +355,13 @@ function renderQR(url) {
   }
 }
 
-async function loadFiles() {
+async function loadFiles(force) {
   try {
-    const res = await fetch('/api/files');
+    const res = await fetch('/api/files?t=' + Date.now(), { cache: 'no-store' });
     const data = await res.json();
-    renderFiles(data.files || []);
+    renderFiles(data.files || [], !!force);
   } catch (e) {
-    renderFiles([]);
+    // keep current list on transient errors
   }
 }
 
@@ -315,6 +371,7 @@ async function uploadFiles(ev) {
   const files = Array.from(input.files || []);
   if (!files.length) return;
   const btn = document.getElementById('uploadBtn');
+  isUploading = true;
   btn.disabled = true;
   btn.textContent = t('uploading');
   try {
@@ -324,21 +381,54 @@ async function uploadFiles(ev) {
     if (!res.ok) throw new Error('upload failed');
     input.value = '';
     updateFileLabel();
-    await loadFiles();
+    await loadFiles(true);
   } catch (e) {
     showToast(t('upload_failed'));
   } finally {
+    isUploading = false;
     btn.disabled = false;
     btn.textContent = t('upload_btn');
   }
 }
 
+async function deleteFile(name) {
+  if (!name) return;
+  const ok = window.confirm(t('confirm_delete', { name }));
+  if (!ok) return;
+  try {
+    const res = await fetch('/api/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name })
+    });
+    if (!res.ok) throw new Error('delete failed');
+    if (currentPreview && currentPreview.name === name) closePreview();
+    await loadFiles(true);
+  } catch (e) {
+    showToast(t('delete_failed'));
+  }
+}
+
+function startAutoRefresh() {
+  stopAutoRefresh();
+  refreshTimer = setInterval(() => {
+    if (document.visibilityState === 'hidden') return;
+    loadFiles(false);
+  }, 2500);
+}
+
+function stopAutoRefresh() {
+  if (refreshTimer) {
+    clearInterval(refreshTimer);
+    refreshTimer = null;
+  }
+}
+
 function init() {
-  // Language
   document.querySelectorAll('.lang-btn').forEach(btn => {
     btn.addEventListener('click', () => setLang(btn.dataset.lang));
   });
-  // copy
+
   document.getElementById('copyBtn').addEventListener('click', async () => {
     const text = shareUrl || window.location.href;
     try {
@@ -356,24 +446,30 @@ function init() {
     }
   });
 
-  // file input
   const fileInput = document.getElementById('fileInput');
   const dropzone = document.getElementById('dropzone');
   fileInput.addEventListener('change', updateFileLabel);
   ['dragenter','dragover'].forEach(evt => dropzone.addEventListener(evt, e => { e.preventDefault(); dropzone.classList.add('dragover'); }));
   ['dragleave','drop'].forEach(evt => dropzone.addEventListener(evt, e => { e.preventDefault(); dropzone.classList.remove('dragover'); }));
 
-  // upload
   document.getElementById('uploadForm').addEventListener('submit', uploadFiles);
 
-  // modal
   document.getElementById('modalClose').addEventListener('click', closePreview);
+  document.getElementById('modalDelete').addEventListener('click', () => {
+    if (currentPreview && currentPreview.name) deleteFile(currentPreview.name);
+  });
   document.getElementById('previewModal').addEventListener('click', (e) => { if (e.target.id === 'previewModal') closePreview(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePreview(); });
 
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') loadFiles(false);
+  });
+  window.addEventListener('focus', () => loadFiles(false));
+
   setLang(currentLang);
   loadInfo();
-  loadFiles();
+  loadFiles(true);
+  startAutoRefresh();
 }
 
 document.addEventListener('DOMContentLoaded', init);

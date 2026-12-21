@@ -41,11 +41,13 @@ def list_files():
         if not p.is_file() or p.name == ".gitkeep":
             continue
         ext = p.suffix.lower().lstrip(".")
+        st = p.stat()
         items.append({
             "name": p.name,
             "ext": ext,
-            "size": p.stat().st_size,
-            "size_text": human_size(p.stat().st_size),
+            "size": st.st_size,
+            "mtime": int(st.st_mtime),
+            "size_text": human_size(st.st_size),
         })
     return items
 
@@ -98,11 +100,33 @@ def api_upload():
     return jsonify({"ok": True, "saved": saved})
 
 
+@app.post("/api/delete")
+def api_delete():
+    data = request.get_json(silent=True) or {}
+    name = os.path.basename((data.get("name") or "").strip())
+    if not name:
+        return jsonify({"ok": False, "error": "missing name"}), 400
+    target = UPLOAD_FOLDER / name
+    if not target.exists() or not target.is_file():
+        return jsonify({"ok": False, "error": "not found"}), 404
+    try:
+        target.unlink()
+    except Exception:
+        return jsonify({"ok": False, "error": "delete failed"}), 500
+    return jsonify({"ok": True})
+
+
 @app.get("/files/<path:filename>")
 def serve_file(filename):
     safe = os.path.basename(filename)
     download = request.args.get("download") == "1"
-    return send_from_directory(app.config["UPLOAD_FOLDER"], safe, as_attachment=download)
+    return send_from_directory(
+        app.config["UPLOAD_FOLDER"],
+        safe,
+        as_attachment=download,
+        conditional=True,
+        max_age=0,
+    )
 
 
 if __name__ == "__main__":
@@ -113,3 +137,5 @@ if __name__ == "__main__":
     print(f"Open: http://{ip}:5000")
     print(f"==========================================\n")
     app.run(host="0.0.0.0", port=5000, debug=False)
+
+

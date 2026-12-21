@@ -18,6 +18,7 @@ struct FileInfo {
     ext: String,
     size: u64,
     size_text: String,
+    mtime: u64,
 }
 
 #[derive(Serialize)]
@@ -137,6 +138,35 @@ fn handle_request(mut request: tiny_http::Request, state: &Arc<Mutex<AppState>>)
             respond_json(request, &serde_json::json!({"ok": true}));
             false
         }
+        (Method::Post, "/api/delete") => {
+            let share_dir = state.lock().unwrap().share_dir.clone();
+            let mut body: Vec<u8> = Vec::new();
+            if request.as_reader().read_to_end(&mut body).is_err() {
+                let _ = request.respond(Response::from_string("bad request").with_status_code(StatusCode(400)));
+                return false;
+            }
+            let name = serde_json::from_slice::<serde_json::Value>(&body)
+                .ok()
+                .and_then(|v| v.get("name").and_then(|n| n.as_str()).map(|s| s.to_string()))
+                .unwrap_or_default();
+            let safe = sanitize_filename(&name);
+            if safe.is_empty() {
+                let _ = request.respond(Response::from_string("missing name").with_status_code(StatusCode(400)));
+                return false;
+            }
+            let target = share_dir.join(&safe);
+            if !target.is_file() {
+                let _ = request.respond(Response::from_string("not found").with_status_code(StatusCode(404)));
+                return false;
+            }
+            match fs::remove_file(&target) {
+                Ok(_) => respond_json(request, &serde_json::json!({"ok": true})),
+                Err(_) => {
+                    let _ = request.respond(Response::from_string("delete failed").with_status_code(StatusCode(500)));
+                }
+            }
+            false
+        }
         (Method::Get, p) if p.starts_with("/files/") => {
             let name = urlencoding::decode(&p["/files/".len()..])
                 .unwrap_or_else(|_| p["/files/".len()..].into())
@@ -233,6 +263,12 @@ fn list_files(dir: &Path) -> Vec<FileInfo> {
             Err(_) => continue,
         };
         let size = meta.len();
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
         let ext = path
             .extension()
             .and_then(|e| e.to_str())
@@ -243,6 +279,7 @@ fn list_files(dir: &Path) -> Vec<FileInfo> {
             ext,
             size,
             size_text: human_size(size),
+            mtime,
         });
     }
     items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
