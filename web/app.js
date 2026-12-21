@@ -12,11 +12,11 @@ const I18N = {
     upload_title: "Tải file lên",
     upload_desc: "Chọn một hoặc nhiều file để thêm vào kho chia sẻ.",
     pick_files: "Chạm để chọn file",
-    pick_hint: "Hỗ trợ ảnh, video, tài liệu và nhiều định dạng khác",
+    pick_hint: "Chọn nhiều ảnh, video hoặc tài liệu cùng lúc",
     picked_many: "Đã chọn {n} file",
     upload_btn: "Tải lên",
     uploading: "Đang tải lên...",
-    tip_html: "💡 <b>Mẹo:</b> Với ảnh, bấm <b>Xem trước</b> để mở ảnh gốc. Trên thiết bị di động, bạn có thể nhấn giữ ảnh để lưu về thư viện.",
+    tip_html: "💡 <b>Mẹo:</b> Chọn nhiều file cùng lúc (mọi định dạng). File được gửi nguyên bản, <b>không nén/giảm chất lượng</b>. Với ảnh, bấm <b>Xem trước</b> để mở ảnh gốc; trên điện thoại nhấn giữ ảnh để lưu về thư viện.",
     library_title: "Thư viện file",
     library_desc: "Xem trước, mở hoặc tải xuống bất kỳ tệp nào.",
     files_badge: "{n} tệp",
@@ -46,11 +46,11 @@ const I18N = {
     upload_title: "Upload files",
     upload_desc: "Pick one or more files to add to the shared library.",
     pick_files: "Tap to choose files",
-    pick_hint: "Images, videos, documents, and more",
+    pick_hint: "Select multiple photos, videos, or documents at once",
     picked_many: "{n} files selected",
     upload_btn: "Upload",
     uploading: "Uploading...",
-    tip_html: "💡 <b>Tip:</b> For images, click <b>Preview</b> to open the original. On mobile, press and hold an image to save it to your library.",
+    tip_html: "💡 <b>Tip:</b> Select multiple files of any type at once. Files are sent as-is with <b>no compression or quality loss</b>. For images, click <b>Preview</b> to open the original; on mobile, press and hold an image to save it.",
     library_title: "File library",
     library_desc: "Preview, open, or download any file.",
     files_badge: "{n} files",
@@ -373,17 +373,25 @@ async function uploadFiles(ev) {
   const btn = document.getElementById('uploadBtn');
   isUploading = true;
   btn.disabled = true;
-  btn.textContent = t('uploading');
+  const total = files.length;
+  let done = 0;
+  btn.textContent = total > 1 ? (t('uploading') + ' (0/' + total + ')') : t('uploading');
   try {
-    const fd = new FormData();
-    files.forEach(f => fd.append('files', f));
-    const res = await fetch('/api/upload', { method: 'POST', body: fd });
-    if (!res.ok) throw new Error('upload failed');
+    for (const f of files) {
+      const fd = new FormData();
+      fd.append('files', f);
+      const res = await fetch('/api/upload', { method: 'POST', body: fd });
+      if (!res.ok) throw new Error('upload failed');
+      done += 1;
+      if (total > 1) btn.textContent = t('uploading') + ' (' + done + '/' + total + ')';
+    }
     input.value = '';
     updateFileLabel();
     await loadFiles(true);
   } catch (e) {
     showToast(t('upload_failed'));
+    // refresh to show any files that were uploaded before the error
+    await loadFiles(true);
   } finally {
     isUploading = false;
     btn.disabled = false;
@@ -473,3 +481,4 @@ function init() {
 }
 
 document.addEventListener('DOMContentLoaded', init);
+
