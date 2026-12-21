@@ -1,0 +1,15 @@
+﻿__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+.env
+.venv/
+venv/
+shared_files/*
+!shared_files/.gitkeep
+.DS_Store
+Thumbs.db
+launcher/target/
+dist/
+_fix.py

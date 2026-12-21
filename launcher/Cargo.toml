@@ -1,0 +1,22 @@
+﻿[package]
+name = "dropnest"
+version = "1.0.0"
+edition = "2021"
+description = "A lightweight local file sharing app with previews and QR access"
+authors = ["QuanNhuTa"]
+license = "MIT"
+
+[dependencies]
+tiny_http = "0.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+urlencoding = "2"
+local-ip-address = "0.6"
+open = "5"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

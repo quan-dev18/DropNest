@@ -1,0 +1,96 @@
+﻿<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DropNest</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="bg"><div class="orb a"></div><div class="orb b"></div><div class="orb c"></div></div>
+  <div class="page">
+    <header class="hero">
+      <div class="brand-wrap">
+        <div class="top-row">
+          <div class="brand">
+            <div class="logo" aria-hidden="true">✦</div>
+            <div>
+              <h1>DropNest</h1>
+              <p id="t-tagline"></p>
+            </div>
+          </div>
+          <div class="lang-switch" aria-label="Language">
+            <button class="lang-btn" data-lang="vi" type="button">VI</button>
+            <button class="lang-btn" data-lang="en" type="button">EN</button>
+          </div>
+        </div>
+        <div class="meta">
+          <div class="pill"><strong id="fileCountPill">0</strong> <span id="t-files-count-suffix"></span></div>
+          <div class="pill" id="t-local-space"></div>
+        </div>
+      </div>
+
+      <div class="connect-card panel">
+        <div class="connect-info">
+          <div class="connect-label" id="t-scan-title"></div>
+          <div class="connect-hint" id="t-scan-hint"></div>
+          <div class="connect-url" id="pageUrlText"></div>
+          <button class="copy-btn" id="copyBtn" type="button"></button>
+        </div>
+        <div class="qr-wrap"><div id="qrcode" aria-label="QR"></div></div>
+      </div>
+    </header>
+
+    <section class="panel upload-panel">
+      <div class="section-head">
+        <div>
+          <h2 id="t-upload-title"></h2>
+          <p id="t-upload-desc"></p>
+        </div>
+      </div>
+      <form class="upload-form" id="uploadForm">
+        <label class="dropzone" id="dropzone">
+          <div class="drop-icon">⬆</div>
+          <div class="drop-text">
+            <span class="main" id="t-pick-files"></span>
+            <span class="sub" id="fileLabel"></span>
+          </div>
+          <input type="file" name="files" id="fileInput" multiple required>
+        </label>
+        <button type="submit" class="btn-primary" id="uploadBtn"></button>
+      </form>
+      <div class="tip" id="t-tip"></div>
+    </section>
+
+    <section class="panel library-panel">
+      <div class="section-head">
+        <div>
+          <h2 id="t-library-title"></h2>
+          <p id="t-library-desc"></p>
+        </div>
+        <div class="count" id="fileCountBadge"></div>
+      </div>
+      <div id="libraryBody"></div>
+    </section>
+
+    <div class="footer" id="t-footer"></div>
+  </div>
+
+  <div class="modal" id="previewModal" aria-hidden="true">
+    <div class="modal-dialog" role="dialog" aria-modal="true">
+      <div class="modal-bar">
+        <div class="modal-title" id="modalTitle"></div>
+        <div class="modal-actions">
+          <a class="icon-btn" id="modalDownload" href="#" download></a>
+          <a class="icon-btn" id="modalOpen" href="#" target="_blank" rel="noopener"></a>
+          <button class="icon-btn close" type="button" id="modalClose"></button>
+        </div>
+      </div>
+      <div class="modal-content" id="modalContent"></div>
+    </div>
+  </div>
+
+  <script src="/qrcode.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
