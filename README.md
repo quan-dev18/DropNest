@@ -1,97 +1,110 @@
-﻿# DropNest
+# DropNest
 
 <p align="center">
-  <b>Chia sẻ file nhanh trong mạng nội bộ • Fast local file sharing</b>
+  <b>Fast file sharing over your local network • No internet required</b>
 </p>
 
 <p align="center">
   <img src="docs/screenshot.png" alt="DropNest screenshot" width="900" />
 </p>
 
-DropNest là một ứng dụng chia sẻ file nhẹ, chạy ngay trong mạng nội bộ (LAN). Bạn có thể mở app, quét mã QR bằng điện thoại hoặc thiết bị khác, rồi gửi/nhận file qua giao diện web đẹp mắt — không cần cài thêm app trên thiết bị nhận.
+DropNest is a lightweight local-network file-sharing application. Simply launch the app, scan the QR code with your phone or another device, and upload or download files through a clean, modern web interface — no additional app installation required on the receiving device.
 
-DropNest is a lightweight local-network file sharing app. Launch the app, scan the QR code from another device, and upload/download files through a clean web UI — no extra app needed on the receiving device.
+## Highlights / Features
 
-## Highlights / Tính năng
+- **Native desktop app (Rust)** — No Electron, lightweight, and memory-efficient.
+- **One-click installer** — Available as a Windows installer. Install it and launch the app to get started.
+- **QR code connection** — Scan the QR code to connect instantly without manually entering an IP address.
+- **File previews** — Preview images, videos, audio files, and PDFs directly in your browser.
+- **Bilingual UI** — Supports Vietnamese and English, with instant language switching.
+- **Simple file sharing** — Drag and drop or select multiple files for fast uploads and downloads.
+- **Local-first** — All shared files are stored locally in the `shared_files` directory on your computer.
 
-- **Native desktop app (Rust)** — không dùng Electron, nhẹ và tiết kiệm RAM.
-- **One-click installer** — có bản cài đặt Windows, cài xong mở là dùng.
-- **QR connect** — quét QR để mở ngay, không cần nhập IP.
-- **Preview** — xem trước ảnh, video, audio, PDF trực tiếp trong trình duyệt.
-- **Bilingual UI** — hỗ trợ Tiếng Việt / English (chuyển ngay trên giao diện).
-- **Simple sharing** — kéo/chọn nhiều file để tải lên, tải xuống nhanh.
-- **Local-first** — file nằm trong thư mục shared_files trên máy bạn.
+## Download
 
-## Download / Tải xuống
+Download the latest release from the **Releases** page:
 
-Tải bản phát hành mới nhất tại trang **Releases**:
+- `DropNest-Setup-1.0.0.exe` — Windows installer (recommended).
+- `DropNest.exe` — Portable version (no installation required).
 
-- DropNest-Setup-1.0.0.exe — bản cài đặt Windows (khuyến nghị)
-- DropNest.exe — bản chạy trực tiếp (portable)
+**Releases:** https://github.com/quan-dev18/DropNest/releases
 
-> Releases: https://github.com/quan-dev18/DropNest/releases
+## How It Works
 
-## How it works / Cách dùng
+1. Launch **DropNest** on your Windows computer.
+2. The application automatically opens the web interface and displays a QR code and connection link.
+3. Other devices connected to the same Wi-Fi network or LAN can scan the QR code or open the link to connect.
+4. Upload and download files directly through the browser.
 
-1. Mở **DropNest** trên máy tính (Windows).
-2. App sẽ tự mở giao diện web và hiển thị **mã QR + link**.
-3. Các thiết bị khác (cùng Wi-Fi/LAN) quét QR hoặc mở link để truy cập.
-4. Tải file lên/xuống trực tiếp. File được lưu tại thư mục shared_files.
+All shared files are stored in the `shared_files` directory on your computer.
 
-### Python quick run (optional / tuỳ chọn)
+### Python Quick Start (Optional)
 
-Nếu bạn muốn chạy bản Python:
+If you prefer to run the Python version:
 
-`ash
+```bash
 pip install flask
 python server.py
-`
+```
 
-Sau đó mở địa chỉ được in ra (ví dụ http://<LAN-IP>:5000).
+Then open the address displayed in your terminal (for example, `http://<LAN-IP>:5000`).
 
-## Build from source / Tự build
+## Build from Source
 
-Yêu cầu: Rust (stable).
+**Requirements:** Rust (stable).
 
-`ash
+Build the native desktop application:
+
+```bash
 cd launcher
 cargo build --release
-`
+```
 
-File chạy sẽ nằm ở launcher/target/release/dropnest.exe (hoặc target tương ứng).
+The executable will be generated at:
 
-Build installer (Windows, cần NSIS):
+```text
+launcher/target/release/dropnest.exe
+```
 
-`ash
+(or the corresponding `target` directory for your platform).
+
+### Build the Windows Installer
+
+**Requirements:** NSIS.
+
+```bash
 makensis installer/dropnest.nsi
-`
+```
 
-## Project structure / Cấu trúc
+## Project Structure
 
-`	ext
+```text
 .
-├── launcher/            # Ứng dụng desktop Rust (native, no Electron)
-├── web/                 # Giao diện web (HTML/CSS/JS, VI/EN)
-├── server.py            # Bản chạy nhanh bằng Python (Flask)
-├── installer/           # Script đóng gói installer (NSIS)
-├── docs/                # Ảnh chụp màn hình / tài liệu
-├── shared_files/        # Thư mục chứa file chia sẻ (runtime)
-└── qrcode.min.js        # Thư viện tạo QR (offline cho UI)
-`
+├── launcher/            # Native Rust desktop application (no Electron)
+├── web/                 # Web interface (HTML/CSS/JS, VI/EN)
+├── server.py            # Python-based quick-start version (Flask)
+├── installer/           # Installer packaging scripts (NSIS)
+├── docs/                # Screenshots and documentation
+├── shared_files/        # Directory for shared files (runtime)
+└── qrcode.min.js        # QR code generation library (offline UI support)
+```
 
-## Security note / Lưu ý bảo mật
+## Security Notice
 
-DropNest được thiết kế cho **mạng nội bộ tin cậy**. Không đặt app trực tiếp lên Internet công cộng. Nếu Windows Firewall hỏi, chỉ cho phép khi bạn đang ở mạng tin cậy.
+DropNest is designed for use within **trusted local networks**.
 
-## Contributing / Đóng góp
+- Do not expose the application directly to the public internet.
+- If Windows Firewall prompts you for permission, only allow network access when connected to a trusted network.
 
-Mọi đóng góp đều được chào đón! Hãy xem [CONTRIBUTING.md](CONTRIBUTING.md).
+## Contributing
 
-- Báo lỗi / đề xuất tính năng: mở Issue
-- Đóng góp code: tạo Pull Request
+Contributions are always welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) before contributing.
 
-## License / Bản quyền
+- **Bug reports and feature requests:** Open an Issue.
+- **Code contributions:** Submit a Pull Request.
 
-Mã nguồn mở theo giấy phép [MIT](LICENSE).
+## License
+
+This project is open-source software licensed under the [MIT License](LICENSE).
 
 Copyright (c) 2026 **QuanNhuTa**.
